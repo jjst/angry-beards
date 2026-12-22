@@ -23,21 +23,24 @@ nav button{width:9cqw;height:9cqw;font-size:5cqw;padding:0}
 #actions{display:flex;flex-direction:column;gap:10px}
 #actions button{padding:3cqw;font-size:4cqw}
 #actions button:first-child{background:#e45836;color:white}
-#levels{position:absolute;bottom:1.6%;left:0;right:0;display:flex;justify-content:center;gap:2cqw}
-#levels button{width:11cqw;height:9cqw;font-size:4cqw;background:#315455;color:#d6e8d9;border-radius:10px;padding:0}
-#levels button.active{background:#ffca68;color:#183739}
-#levels button.done{color:#ffcb6b}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:1cqw}
+#grid strong{grid-column:span 5;text-transform:uppercase;font:800 3.3cqw Arial;margin-top:1.6cqw}
+#grid button{font-size:4cqw;padding:1.3cqw 0;background:#305958;color:white}
+#grid small{display:block;color:#ffcd62;font-size:2.7cqw}
+#grid button.current{background:#c9472c}
+.card{max-height:100%;overflow:auto}
+nav button{width:8.6cqw}
 </style>
 </head>
 <body>
 <main>
 <canvas id="game" width="900" height="1600" aria-label="Angry Beards. Pull the beard down and release to smash the razors."></canvas>
 <nav>
-<button id="sound" aria-label="Sound">♫</button>
+<button id="map" aria-label="Levels">☷</button><button id="sound" aria-label="Sound">♫</button>
 <button id="help" aria-label="Help">?</button>
 <button id="restart" aria-label="Restart">↻</button>
 </nav>
-<div id="levels"></div>
+
 <div id="overlay" hidden><div class="card">
 <div id="stars"></div><h1 id="title"></h1><p id="message"></p><div id="actions"></div>
 </div></div>
@@ -49,13 +52,59 @@ c.scale(2,2);
 c.lineCap='round';c.lineJoin='round';
 const W=450,H=800,FLOOR=700,G=790,O={x:225,y:574};
 const ink='#193739',cream='#fff0ce',red='#df5035',gold='#ffc35a';
-const names=['Close Shave','Foam Sweet Foam','A Cut Above','Razor Heights','The Final Trim'];
-const ammo=[3,4,4,5,6];
-const beards=[['#a44224','#ed8141'],['#35454d','#71858b'],['#ca8b2a','#ffda70']];
-let level=0,shots,score,targets,blocks,particles,labels,ball,drag,trail;
+const beards=[['#a44224','#ed8141'],['#35454d','#71858b'],['#ca8b2a','#ffda70'],['#653091','#d49ffc']];
+const crew=['Short beard','Long beard','Moustache','Wizard beard'];
+const powers=['Blast','Pierce','Split','Lightning'];
+const tips=['Explodes on first impact','Pierces steel, armour and shields','Splits into three after launch','Casts lightning near enemies'];
+const chapters=['The barbershop','Heavy metal','Electric avenue','The royal shave'];
+// Enemy tuples: x, y, kind, horizontal travel. Terrain: material, x, y, width, height.
+const stages=[
+ ['Close Shave','2013','Pull down and release to shoot.',
+ [[106,293],[337,208]], [['wood',54,318,104],['wood',285,233,104]]],
+ ['Lather Up','000','Blast the red cans to set off a chain.',
+ [[75,225],[225,191],[375,225],[225,355]], [['can',150,240],['can',225,280],['can',300,240],['foam',199,380]]],
+ ['Curl Power','220','Aim between the razors.',
+ [[83,203],[225,203],[367,203]], [['wood',40,230,370],['foam',200,310]]],
+ ['Double Edge','1200','Helmets take two hits. Pierce both layers.',
+ [[125,221,'armour'],[325,221,'armour'],[225,352]], [['wood',73,254,104],['wood',273,254,104]]],
+ ['The Foreman','2100','The crown has four health points.',
+ [[225,210,'king',92],[92,338],[358,338]], [['foam',110,385],['foam',290,385],['can',225,295]]],
+ ['Hard Part','110','Long beards punch through steel.',
+ [[225,186,'armour'],[225,264],[96,374]], [['metal',75,306,300,19],['wood',48,404,96]]],
+ ['Bank Holiday','2200','Gold bumpers kick curls back at speed.',
+ [[65,242],[385,242],[225,187,'normal',58],[225,360]], [['spring',153,287,144,20],['spring',18,395,76,18],['spring',356,395,76,18]]],
+ ['Guard Duty','1022','Blue guards block shots from below.',
+ [[100,217,'guard'],[350,217,'guard'],[225,315,'armour']], [['can',170,235],['can',280,235],['metal',166,363,118,18]]],
+ ['Hot Towel','0122','Foam slows shots. Cans clear a path.',
+ [[85,184,'armour'],[365,184,'armour'],[138,300],[312,300]], [['can',105,250],['can',345,250],['foam',76,347],['foam',320,347],['spring',168,405,114,19]]],
+ ['King of Cuts','11200','Pierce the crown or bank around its cover.',
+ [[225,203,'king',55],[65,276,'guard'],[385,276,'guard'],[225,408]], [['metal',123,285,204,17],['can',77,364],['can',373,364]]],
+ ['Live Wire','330','Lightning jumps between close razors.',
+ [[65,208],[168,241],[277,241],[385,208],[225,378]], [['metal',110,302,230,17]]],
+ ['Through the Sink','2330','Blue and pink portals connect both ways.',
+ [[313,185],[383,227],[240,199,'guard'],[103,315]], [['gate',225,424],['gate',318,279],['metal',135,331,315,17]]],
+ ['Static Shock','3210','Zap through shields. Watch the gaps.',
+ [[79,212,'guard'],[185,225,'normal',30],[294,220,'armour'],[377,286],[165,376,'guard']], [['foam',70,310],['spring',212,332,125,18]]],
+ ['Crossed Wires','2130','Aim for the lower portal to bypass steel.',
+ [[80,190,'armour'],[175,190],[275,190],[370,190,'armour'],[225,398,'normal',73]], [['gate',87,421],['gate',236,263],['metal',0,313,450,17]]],
+ ['The Conductor','3312','Chain through the guards to reach the king.',
+ [[225,222,'king',50],[87,246,'guard'],[363,246,'guard'],[158,338,'armour'],[292,338,'armour']], [['can',225,348],['spring',145,407,160,20]]],
+ ['Split Ends','22013','Split above the central bumper.',
+ [[68,192],[225,182,'guard'],[382,192],[74,332,'armour'],[376,332,'armour'],[225,375]], [['spring',152,268,146,19],['wood',30,370,95],['wood',325,370,95]]],
+ ['Shaving Circuit','30312','Chain the moving razors at the right moment.',
+ [[69,205,'guard'],[225,193,'armour',75],[381,205,'guard'],[121,318,'normal',48],[329,318,'normal',48],[225,401,'armour']], [['can',225,292],['metal',46,378,98,17],['metal',306,378,98,17]]],
+ ['Down the Drain','12230','Warp a split shot behind the steel.',
+ [[66,183],[175,187,'guard'],[280,187,'guard'],[386,183],[80,376,'armour'],[370,376,'armour']], [['gate',225,423],['gate',225,271],['metal',0,320,450,17],['can',118,240],['can',332,240]]],
+ ['Twin Blades','13200','Two crowns. Time your blasts.',
+ [[113,218,'king',48],[337,218,'king',48],[225,322,'guard'],[97,403],[353,403]], [['spring',38,305,109,17],['spring',303,305,109,17],['can',167,264],['can',283,264]]],
+ ['The Final Trim','23130','The final crown has six health points.',
+ [[225,200,'king',73],[65,210,'armour'],[385,210,'armour'],[117,329,'guard'],[333,329,'guard'],[225,409,'armour',58]], [['gate',65,440],['gate',225,272],['metal',130,313,190,17],['can',80,276],['can',370,276],['spring',296,425,126,17]]]
+];
+let level,stock,selected,score,targets,blocks,particles,labels,balls,drag,fx,used,combo;
 let clock=0,shake=0,delay=0,paused=false,muted=false,audio,idle=0;
-let best=[0,0,0,0,0];
-try{best=JSON.parse(localStorage.getItem('angryBeardsPortrait3'))||best}catch(e){}
+let best=Array(stages.length).fill(0);
+const saveKey='angry-beards-campaign-2';
+try{best=JSON.parse(localStorage.getItem(saveKey))||best}catch(e){}
 function tone(f,d=.1,type='triangle',v=.05,to=f){
  if(muted)return;
  try{
@@ -110,45 +159,31 @@ function razor(x,y,scale=1,phase=0){
  }
  path('M-8 1 Q0 8 8 0 Q2 13 -8 1Z','white',ink,1.8);c.restore()
 }
-function block(x,y,w,h,type='wood'){blocks.push({x,y,w,h,type,alive:true})}
-function target(x,y,move=0){targets.push({x,y,base:x,move,alive:true,phase:targets.length*1.9})}
-function shelf(x,y,w=90){block(x-w/2,y+25,w,15);target(x,y)}
-function init(n){
- level=n;shots=ammo[n];score=0;targets=[];blocks=[];particles=[];labels=[];
- ball=null;drag=null;trail=[];idle=0;delay=0;shake=0;paused=false;
- $('overlay').hidden=true;
- if(n===0){shelf(106,293,104);shelf(337,208,104)}
- if(n===1){
- shelf(80,212);shelf(370,212);
- block(200,333,50,48,'foam');target(225,306);
- block(61,366,48,48,'foam');block(341,366,48,48,'foam')
+function style(x,y,r,i,angle=0){
+ if(i===0){beard(x,y,r,0,angle);return}
+ c.save();c.translate(x,y);c.rotate(angle);c.scale(r/35,r/35);
+ if(i===2){
+ path('M0 -7 C-15 -28 -32 15 -44 -8 Q-47 -18 -36 -15 Q-50 -29 -55 -11 C-60 18 -25 32 0 10 C25 32 60 18 55 -11 Q50 -29 36 -15 Q47 -18 44 -8 C32 15 15 -28 0 -7Z','#e7a22e',ink,4);
+ for(const d of [-1,1])line(14*d,8,32*d,11,'#ffde77',4)
+ }else if(i===1){
+ path('M-29 -18 Q-43 7 -25 36 L-14 56 L0 74 L16 54 L29 28 Q41 6 29 -18Z','#283b44',ink,4);
+ for(const d of [-1,1]){
+ path('M0 10 Q28 20 6 42 L0 52 Q-21 32 0 10Z','#60747d',ink,2);
+ line(23*d,10,14*d,31,'#768b92',5)
  }
- if(n===2){
- shelf(72,305,94);shelf(373,305,94);target(225,173,63);
- block(154,374,142,17,'metal');
- block(29,395,47,47,'foam');block(374,395,47,47,'foam')
+ rect(-14,38,28,12,4,gold,ink,3);circle(0,44,4,red)
+ }else{
+ path('M-30 -18 Q-44 4 -30 20 L-38 27 Q-26 35 -18 32 Q-24 47 -7 52 Q7 60 -3 79 Q28 67 22 43 Q38 41 33 23 L42 17 Q28 7 31 -16Z','#d4e4ee',ink,4);
+ path('M-13 12 Q-20 27 3 39 Q20 50 8 65 Q28 46 12 29 Q3 18 14 8Z','#fffdf3',null);
+ path('M-33 -23 L-10 -52 L-3 -38 L16 -62 L29 -22Z','#9252bc',ink,3);
+ path('M0 -48 L8 -36 L0 -27 L-8 -36Z',gold,ink,2)
  }
- if(n===3){
- shelf(65,194,81);shelf(385,194,81);target(225,266,77);shelf(225,399,86);
- block(90,330,17,88,'metal');block(343,330,17,88,'metal')
+ for(const d of [-1,1]){
+ circle(12*d,-11,11,cream,ink,3);circle(9*d,-13,4.6,ink);
+ line(25*d,-26,3*d,-17,ink,6)
  }
- if(n===4){
- target(225,170,75);shelf(65,260,86);shelf(385,260,86);
- block(143,288,164,16,'metal');
- target(138,400,34);target(312,400,34);
- block(201,357,48,48,'foam');
- block(52,449,70,15);block(328,449,70,15)
- }
- updateLevels()
-}
-function updateLevels(){
- $('levels').innerHTML='';
- names.forEach((name,i)=>{
- let b=document.createElement('button');
- b.textContent=(i+1)+(best[i]?'★':'');
- b.className=i===level?'active':best[i]?'done':'';
- b.onclick=()=>init(i);b.title=name;$('levels').append(b)
- })
+ if(i!==2)path('M0 -4 Q-14 -10 -32 12 Q-16 20 0 6 Q16 20 32 12 Q14 -10 0 -4Z',i===1?'#495a63':'#fffdf5',ink,3);
+ circle(0,0,5,'#ffbc8f',ink,2);c.restore()
 }
 function popup(title,message,stars,actions){
  paused=true;drag=null;$('overlay').hidden=false;
@@ -157,19 +192,6 @@ function popup(title,message,stars,actions){
  actions.forEach(([label,fn])=>{
  let b=document.createElement('button');b.textContent=label;b.onclick=fn;$('actions').append(b)
  })
-}
-function finish(win){
- if(win){
- let stars=Math.min(3,shots+1);
- best[level]=Math.max(best[level]||0,stars);
- try{localStorage.setItem('angryBeardsPortrait3',JSON.stringify(best))}catch(e){}
- updateLevels();
- [330,415,494,660].forEach((f,i)=>setTimeout(()=>tone(f,.2),i*95));
- popup(level===4?'Beard supremacy!':'A close shave!',level===4?'Every razor defeated. Facial hair is free once more.':(score+shots*500)+' points · '+shots+' beards spared!','★'.repeat(stars)+'☆'.repeat(3-stars),[[level===4?'Play again':'Next level →',()=>init((level+1)%5)],['Retry',()=>init(level)]])
- }else{
- tone(180,.5,'triangle',.08,60);
- popup('Shave happens.',targets.filter(t=>t.alive).length+' razor(s) escaped. Your beard will grow back.','✂',[['Try again',()=>init(level)]])
- }
 }
 function burst(x,y,color,n=15,speed=170){
  for(let i=0;i<n;i++){
@@ -187,89 +209,194 @@ function pointer(e){
  let r=canvas.getBoundingClientRect();
  return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height,id:e.pointerId}
 }
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const remaining=()=>stock.reduce((a,b)=>a+b,0);
+function init(n){
+ level=n;score=0;stock=[0,0,0,0];
+ const [,loadout,,enemies,terrain]=stages[n];
+ for(const i of loadout)stock[i]++;
+ selected=Number(loadout[0]);
+ targets=enemies.map(([x,y,type='normal',move=0],i)=>({
+ x,y,type,move,base:x,phase:i*1.9,maxHp:type==='king'?(level===19?6:4):type==='armour'?2:1,hp:type==='king'?(level===19?6:4):type==='armour'?2:1,alive:true
+ }));
+ blocks=terrain.map(([type,x,y,w=50,h=type==='foam'?48:15])=>({type,x,y,w,h,alive:true}));
+ balls=[];drag=null;particles=[];labels=[];fx=[];clock=idle=delay=shake=combo=0;paused=false;
+ $('overlay').hidden=true
+}
+function resume(){paused=false;$('overlay').hidden=true}
+function mapMenu(){
+ popup('Choose a cut','',best.reduce((a,b)=>a+b,0)+' / 60 ★',[['Back',resume]]);
+ const grid=document.createElement('div');grid.id='grid';
+ stages.forEach(([name],i)=>{
+ if(i%5===0){
+ const h=document.createElement('strong');h.textContent=chapters[i/5];grid.append(h)
+ }
+ const b=document.createElement('button');b.title=name;b.className=i===level?'current':'';
+ b.innerHTML=(i+1)+'<small>'+('★'.repeat(best[i])+'☆'.repeat(3-best[i]))+'</small>';
+ b.onclick=()=>init(i);grid.append(b)
+ });
+ $('message').append(grid)
+}
+function finish(win){
+ if(win){
+ let stars=Math.min(3,remaining()+1);
+ best[level]=Math.max(best[level]||0,stars);
+ try{localStorage.setItem(saveKey,JSON.stringify(best))}catch(e){}
+ [330,415,494,660].forEach((f,i)=>setTimeout(()=>tone(f,.2),i*95));
+ popup(level===19?'Beard supremacy!':'A close shave!',(score+remaining()*500)+' points · '+remaining()+' shots saved','★'.repeat(stars)+'☆'.repeat(3-stars),[[level===19?'Level select':'Next level →',level===19?mapMenu:()=>init(level+1)],['Retry',()=>init(level)]])
+ }else{
+ tone(180,.5,'triangle',.08,60);
+ popup('Shave happens.','Try a different shot or time your power for a better angle.','✂',[['Try again',()=>init(level)],['Level select',mapMenu]])
+ }
+}
+function ring(p,r,color){
+ fx.push({x:p.x,y:p.y,r,color,life:.32})
+}
+function damage(t,n=1){
+ if(!t.alive)return;
+ t.hp-=n;
+ if(t.hp>0){
+ burst(t.x,t.y,gold,9);label(t.x,t.y-20,'−'+n);tone(175);return
+ }
+ t.alive=false;combo++;score+=1000+250*(combo-1);shake=4;
+ burst(t.x,t.y,'#6bc7bc',18);burst(t.x,t.y,cream,10);
+ label(t.x,t.y-20,combo>1?'×'+combo+'!':'+1000');
+ tone(450+combo*85,.12,'square',.025,140)
+}
+function breakBlock(b){
+ if(!b.alive)return;
+ b.alive=false;score+=100;
+ if(b.type==='can'){blast(b,119);return}
+ burst(b.x+b.w/2,b.y+b.h/2,b.type==='foam'?cream:'#bd7745',16);
+ tone(160,.09,'triangle',.045,55)
+}
+function blast(p,r){
+ ring(p,r,'#ffb341');shake=6;burst(p.x,p.y,red,22,280);tone(145,.28,'sawtooth',.05,35);
+ for(const t of targets)if(t.alive&&distance(t,p)<r+18)damage(t,t.type==='king'?1:2);
+ for(const b of blocks){
+ if(!b.alive)continue;
+ if(b.type==='can'&&distance(b,p)<r+15)breakBlock(b);
+ if(['wood','foam'].includes(b.type)&&distance({x:b.x+b.w/2,y:b.y+b.h/2},p)<r)breakBlock(b)
+ }
+}
+function chain(p){
+ const seen=new Set();
+ let from=p;
+ for(let i=0;i<4;i++){
+ let t=targets.filter(t=>t.alive&&!seen.has(t)).sort((a,b)=>distance(a,from)-distance(b,from))[0];
+ if(!t||distance(t,from)>(i?145:165))break;
+ fx.push({x:from.x,y:from.y,end:{x:t.x,y:t.y},life:.32,color:'#dca7ff'});
+ seen.add(t);damage(t);from=t
+ }
+ ring(p,165,'#bc7eff');tone(750,.24,'sawtooth',.035,110)
+}
+function split(p){
+ p.r=14;
+ for(const angle of [-.36,.36]){
+ const a=Math.cos(angle),b=Math.sin(angle);
+ balls.push({...p,vx:a*p.vx-b*p.vy,vy:b*p.vx+a*p.vy,trail:[],hits:new Set(p.hits)})
+ }
+ ring(p,66,gold);tone(300,.16,'triangle',.06,900)
+}
 canvas.onpointerdown=e=>{
- if(paused||ball||!shots||delay||drag)return;
- let p=pointer(e);
- if(Math.hypot(p.x-O.x,p.y-O.y)>75)return;
- canvas.setPointerCapture(e.pointerId);
- drag=p;idle=0;tone(170,.06)
+ if(paused||delay||drag)return;
+ if(balls.length)return
+ const p=pointer(e);
+ if(p.y>708){
+ let i=Math.max(0,Math.min(3,Math.floor(p.x/112.5)));
+ if(stock[i]){selected=i;tone(280+i*70);idle=0}
+ return
+ }
+ if(distance(p,O)>75||!stock[selected])return;
+ canvas.setPointerCapture(e.pointerId);drag=p;idle=0;tone(170,.06)
 };
 canvas.onpointermove=e=>{if(drag?.id===e.pointerId)drag=pointer(e)};
+function launch(a){
+ if(a.d<13||a.vy>-75)return;
+ balls=[{...a,r:21,age:0,spin:0,bounces:0,trail:[],hits:new Set(),drill:selected===1?6:0,warp:0}];
+ stock[selected]--;used=false;combo=0;tone(185,.22,'sawtooth',.025,650)
+}
 canvas.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return;
- drag=pointer(e);let a=aim();drag=null;
- if(a.d<13||a.vy>-75)return;
- ball={x:a.x,y:a.y,vx:a.vx,vy:a.vy,r:21,index:(ammo[level]-shots)%3,age:0,spin:0,bounces:0};
- shots--;trail=[];tone(185,.22,'sawtooth',.025,650)
+ drag=pointer(e);let a=aim();drag=null;launch(a)
 };
 canvas.onpointercancel=()=>drag=null;
 $('restart').onclick=()=>init(level);
+$('map').onclick=mapMenu;
 $('sound').onclick=()=>{
  muted=!muted;$('sound').textContent=muted?'×':'♫';
  if(!muted)tone(440,.13)
 };
 $('help').onclick=()=>{
- if(paused)return;
- popup('Fear the beard','Pull the beard down to launch it upwards. Pull sideways to steer. Follow the dotted arc. Break wooden shelves and foam, or bounce off steel and walls. Save two beards for three stars.','✦',[['Let’s shave!',()=>{paused=false;$('overlay').hidden=true}]])
+ popup('Field guide','Pick a hairstyle below. Pull down, release, watch your style’s ability trigger automatically. Save two shots for three stars.','',[['Got it',resume],['Level select',mapMenu]]);
+ $('message').innerHTML+='<br><br>'+crew.map((n,i)=>'<b>'+n+'</b> · '+tips[i]).join('<br>')+'<br><br>Helmets take two hits, crowns four to six. Blue shields block upward hits. Gold springs boost shots. Portals preserve direction. Red cans explode. Foam slows you down.'
 };
-function destroyTarget(t){
- t.alive=false;score+=1000;shake=5;
- burst(t.x,t.y,'#6bc7bc',20);burst(t.x,t.y,cream,12);
- label(t.x,t.y-20,['SNIP!','OUCH!','NOPE!','+1000'][Math.floor(Math.random()*4)]);
- tone(580,.11,'square',.033,120)
+function stepBall(p,dt){
+ p.age+=dt;p.drill=Math.max(0,p.drill-dt);p.warp-=dt;
+ p.vy+=G*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.spin+=(p.vx*.008+2)*dt;
+ if(!p.trail.length||distance(p,p.trail.at(-1))>11){
+ p.trail.push({x:p.x,y:p.y});if(p.trail.length>16)p.trail.shift()
+ }
+ if(p.x<p.r||p.x>W-p.r){
+ p.x=Math.max(p.r,Math.min(W-p.r,p.x));p.vx*=-.86;p.bounces++;tone(240,.07)
+ }
+ if(p.y<126+p.r){p.y=126+p.r;p.vy=Math.abs(p.vy)*.69;p.bounces++;tone(250,.06)}
+ if(selected===3&&!used&&targets.some(t=>t.alive&&distance(p,t)<108)){
+ used=true;chain(p)
+ }
+ for(const t of targets){
+ if(!t.alive||p.hits.has(t)||distance(p,t)>p.r+(t.type==='king'?29:21))continue;
+ if(selected===0){blast(p,104);return false}
+ if(t.type==='guard'&&p.y>t.y&&p.vy<0&&!p.drill){
+ p.vy*=-.8;ring(t,40,'#00cbff');tone(155);continue
+ }
+ p.hits.add(t);damage(t,p.drill?2:1);
+ if(!p.drill){p.vx*=.93;p.vy*=.93}
+ }
+ for(const b of blocks){
+ if(!b.alive)continue;
+ if(b.type==='gate'){
+ if(p.warp<=0&&distance(b,p)<29){
+ const other=blocks.find(v=>v!==b&&v.type==='gate');
+ p.x=other.x;p.y=other.y;p.warp=.19;p.trail=[];ring(b,36,cream);ring(other,36,cream);tone(330,.12,'sine',.055,830)
+ }
+ continue
+ }
+ if(b.type==='can'){if(distance(b,p)<p.r+17){breakBlock(b);if(selected===0)return false}continue}
+ const dx=p.x-Math.max(b.x,Math.min(p.x,b.x+b.w)),dy=p.y-Math.max(b.y,Math.min(p.y,b.y+b.h));
+ const d=Math.hypot(dx,dy);
+ if(d>=p.r)continue;
+ if(selected===0&&b.type!=='spring'){blast(p,104);return false}
+ if(b.type==='wood'||b.type==='foam'||p.drill){
+ breakBlock(b);
+ let loss=p.drill?1:b.type==='foam'?.71:.88;
+ p.vx*=loss;p.vy*=loss;continue
+ }
+ const nx=d?dx/d:0,ny=d?dy/d:-1,v=p.vx*nx+p.vy*ny;
+ p.x+=nx*(p.r-d+.2);p.y+=ny*(p.r-d+.2);
+ if(v<0){
+ const spring=b.type==='spring',force=spring?2.23:1.84;
+ p.vx-=force*v*nx;p.vy-=force*v*ny;
+ if(spring){p.vx+=p.x<225?210:-210;ring(p,39,gold)}
+ tone(spring?560:310,.08,'triangle',.05,150);p.bounces++
+ }
+ }
+ return !((p.y>FLOOR-p.r&&p.vy>0)||p.age>5||p.bounces>10)
 }
 function update(dt){
  if(paused)return;
  clock+=dt;idle+=dt;shake=Math.max(0,shake-dt*28);
  for(let t of targets)if(t.alive&&t.move)t.x=t.base+Math.sin(clock*1.5+t.phase)*t.move;
- if(ball){
- let p=ball;p.age+=dt;p.vy+=G*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
- p.spin+=(p.vx*.008+2)*dt;
- if(!trail.length||Math.hypot(p.x-trail[trail.length-1].x,p.y-trail[trail.length-1].y)>11){
- trail.push({x:p.x,y:p.y});if(trail.length>16)trail.shift()
- }
- if(p.x<p.r||p.x>W-p.r){
- p.x=Math.max(p.r,Math.min(W-p.r,p.x));
- p.vx*=-.86;p.bounces++;tone(240,.07)
- }
- if(p.y<122+p.r){
- p.y=122+p.r;p.vy=Math.abs(p.vy)*.69;p.bounces++;tone(250,.06)
- }
- for(let t of targets)if(t.alive&&Math.hypot(p.x-t.x,p.y-t.y)<p.r+21){
- destroyTarget(t);p.vx*=.93;p.vy*=.93
- }
- for(let b of blocks)if(b.alive){
- let cx=Math.max(b.x,Math.min(p.x,b.x+b.w));
- let cy=Math.max(b.y,Math.min(p.y,b.y+b.h));
- let dx=p.x-cx,dy=p.y-cy,d=Math.hypot(dx,dy);
- if(d<p.r){
- let nx=d?dx/d:0,ny=d?dy/d:-1,v=p.vx*nx+p.vy*ny;
- if(b.type!=='metal'){
- b.alive=false;score+=100;shake=3;
- burst(cx,cy,b.type==='foam'?'#f5fff8':'#bd7745',20);
- label(cx,cy,'+100',ink);
- let loss=b.type==='foam' || p.index===1 ? .96 : .88;
- p.vx*=loss;p.vy*=loss;tone(b.type==='foam'?410:140,.09,'triangle',.06,50)
- }else{
- p.x+=nx*(p.r-d+.2);p.y+=ny*(p.r-d+.2);
- if(v<0){
- p.vx-=1.84*v*nx;p.vy-=1.84*v*ny;
- tone(310,.08,'triangle',.05,150);p.bounces++
- }
- }
- }
- }
- if((p.y>FLOOR-p.r&&p.vy>0)||p.age>5||p.bounces>10){
- burst(p.x,p.y,beards[p.index][0],12,90);
- ball=null;trail=[];idle=0;tone(100,.07,'triangle',.04,40)
- }
- }
+ if(selected===2&&balls.length&&!used&&balls[0].age>=.21){used=true;split(balls[0])}
+ balls=balls.filter(p=>stepBall(p,dt));
+ if(!balls.length&&!stock[selected]&&remaining())selected=stock.findIndex(n=>n>0);
  for(let p of particles){p.vy+=480*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}
  particles=particles.filter(p=>p.life>0);
  for(let l of labels){l.life-=dt;l.y-=45*dt}
  labels=labels.filter(l=>l.life>0);
+ fx=fx.filter(f=>(f.life-=dt)>0);
  if(!targets.some(t=>t.alive)){delay+=dt;if(delay>.65)finish(true)}
- else if(!ball&&shots===0){delay+=dt;if(delay>.7)finish(false)}
+ else if(!balls.length&&!remaining()){delay+=dt;if(delay>.7)finish(false)}
 }
 function background(){
  let gradient=c.createLinearGradient(0,100,0,700);
@@ -358,7 +485,7 @@ function launcher(){
 function hud(){
  rect(0,0,450,122,0,'#183b3a');
  c.save();c.translate(14,32);c.rotate(-.045);
- c.font='italic 1000 29px Impact, Arial Black, Arial';
+ c.font='italic 1000 26px Impact, Arial Black, Arial';
  c.textAlign='left';c.textBaseline='middle';
  c.fillStyle='#0c2829';c.fillText('ANGRY BEARDS',2,3);
  c.fillStyle=cream;c.fillText('ANGRY',0,0);
@@ -367,13 +494,9 @@ function hud(){
  text('THE STUBBLE STRIKES BACK',16,57,9,'#a8c9bc','left');
  line(14,69,436,69,'#507a6e',1);
  text('LEVEL '+(level+1),15,83,10,gold,'left');
- text(names[level],15,103,16,cream,'left','Georgia');
- text('BEARDS',226,83,10,gold);
- for(let i=0;i<ammo[level];i++){
- let x=226+(i-(ammo[level]-1)/2)*21;
- if(i<shots)beard(x,103,8.4,(ammo[level]-shots+i)%3);
- else circle(x,104,6,'#ffffff15','#ffffff35',1)
- }
+ text(stages[level][0],15,103,14,cream,'left','Georgia');
+ text('SHOTS',237,83,10,gold);
+ text(String(remaining()),237,103,19,cream);
  text('SCORE',382,83,10,gold);
  text(String(score).padStart(5,'0'),382,104,19,cream,'center','monospace');
  rect(0,118,450,5,0,'#d9ab66');rect(0,123,450,3,0,'#315a50')
@@ -386,7 +509,7 @@ function trajectory(a){
  if(y<143){y=143;vy=Math.abs(vy)*.69}
  if(y>700&&vy>0)break;
  let hit=false;
- for(let b of blocks)if(b.alive&&b.type==='metal'){
+ for(let b of blocks)if(b.alive&&(b.type==='metal'&&selected!==1||b.type==='spring')){
  let dx=x-Math.max(b.x,Math.min(x,b.x+b.w));
  let dy=y-Math.max(b.y,Math.min(y,b.y+b.h));
  if(Math.hypot(dx,dy)<21)hit=true
@@ -399,44 +522,103 @@ function trajectory(a){
  }
  c.globalAlpha=1
 }
+function enemy(t){
+ const {x,y,type,hp}=t;
+ c.save();c.translate(x,y);
+ if(type==='king'){
+ circle(0,0,35,'#c7523944',gold,2);
+ path('M-25 -26 L-31 -45 L-12 -36 L0 -53 L12 -36 L31 -45 L25 -26Z',gold,ink,3);
+ circle(0,-37,4,red)
+ }
+ razor(0,0,type==='king'?1.04:.83,t.phase);
+ if(type==='armour'&&hp>1){
+ path('M-24 -15 Q-23 -37 0 -37 Q23 -37 24 -15Z','#627580',ink,3);
+ rect(-27,-20,54,8,3,'#c1d6dd',ink,2);line(0,-34,0,-23,gold,5)
+ }
+ if(type==='guard'){
+ path('M-30 4 Q0 16 30 4 L25 23 L0 37 L-25 23Z','#3c9bda',ink,3);
+ path('M-10 15 L0 18 L10 15 L0 27Z','white',null)
+ }
+ if(type==='king')for(let j=0;j<t.maxHp;j++)rect(-7.5*t.maxHp+j*15,30,13,7,3,j<hp?red:'#c9cebf',ink,1.5);
+ c.restore()
+}
+function terrain(b){
+ const {x,y,w,h,type}=b;
+ if(type==='gate'){
+ c.save();c.translate(x,y);c.rotate(clock*2);
+ const color=blocks.find(v=>v.type==='gate')===b?'#69e7ff':'#ff85b4';
+ circle(0,0,26,ink,cream,2);circle(0,0,21,'#223b50',color,5);
+ for(let i=0;i<3;i++){c.rotate(2.094);circle(0,21,3,cream);line(0,14,7,6,color,3)}
+ c.restore()
+ }else if(type==='can'){
+ rect(x-10,y-23,20,9,2,ink);rect(x-16,y-17,32,38,7,red,ink,3);
+ rect(x-15,y-7,30,18,1,cream);text('!',x,y+3,18,red)
+ }else if(type==='spring'){
+ rect(x,y,w,h,7,gold,ink,3);
+ for(let i=x+12;i<x+w-9;i+=19){
+ line(i-5,y+12,i,y+6,ink,3);line(i,y+6,i+5,y+12,ink,3)
+ }
+ }else drawBlock(b)
+}
+function belt(){
+ for(let i=0;i<4;i++){
+ let x=i*112.5+4,active=i===selected,ready=stock[i]>0;
+ c.save();if(!ready&&!active)c.globalAlpha=.5;
+ rect(x,713,104,82,10,active?'#ffe6ad':'#315455',active?gold:'#537873',2);
+ style(x+38,736,i===3?10:i===1?12:15,i);
+ text('×'+stock[i],x+79,737,16,active?ink:cream);
+ text(crew[i],x+52,766,14,active?ink:cream);
+ text(powers[i],x+52,783,12,active?'#9d3624':gold);
+ c.restore()
+ }
+}
 function draw(){
  c.save();c.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
  background();
- for(let b of blocks)if(b.alive)drawBlock(b);
- for(let t of targets)if(t.alive){
- c.save();c.globalAlpha=.13;
- c.beginPath();c.ellipse(t.x,t.y+25,20,5,0,0,Math.PI*2);c.fillStyle=ink;c.fill();c.restore();
- razor(t.x,t.y,.83,t.phase)
- }
+ for(let b of blocks)if(b.alive)terrain(b);
+ for(let t of targets)if(t.alive)enemy(t);
  launcher();
- if(!ball&&shots>0&&!delay){
+ if(!balls.length&&remaining()&&!delay){
  let a=drag?aim():{...O,vx:0,vy:0};
- line(173,559,a.x,a.y,'#522b26',9);
- line(277,559,a.x,a.y,'#522b26',9);
+ line(173,559,a.x,a.y,'#522b26',9);line(277,559,a.x,a.y,'#522b26',9);
  if(drag){
  trajectory(a);
- let power=Math.round(a.d/112*100);
- rect(151,503,148,15,7,ink);
- rect(154,506,Math.max(1,142*power/100),9,5,power>85?red:gold);
- text(power+'%',225,490,14,ink)
- }else if(level===0&&idle<9){
- let d=Math.sin(clock*4)*5;
- rect(128,470,194,40,12,cream,ink,2);
- text('PULL DOWN!',225,490,18,ink);
- c.save();c.translate(0,d);
- line(303,568,303,632,cream,5);
- line(291,619,303,632,cream,5);line(315,619,303,632,cream,5);
- c.restore()
+ if(selected===2){
+ for(let sign of [-1,1]){
+ let t=.216,x=a.x+a.vx*t,y=a.y+a.vy*t+G*t*t/2;
+ let v=a.vy+G*t;
+ for(let j=1;j<=7;j++){
+ let q=j*.032;
+ circle(x+(a.vx*Math.cos(.36)-sign*v*Math.sin(.36))*q,y+(v*Math.cos(.36)+sign*a.vx*Math.sin(.36))*q+G*q*q/2,3,gold,ink,1)
  }
- if(!drag)circle(O.x,O.y,39+Math.sin(clock*3)*3,'#fff0ce20','#fff3ce66',2);
- beard(a.x,a.y+(drag?0:Math.sin(clock*3)*2),28,(ammo[level]-shots)%3,drag?Math.atan2(a.vx,-a.vy)*.25:0)
  }
- if(ball){
- trail.forEach((p,i)=>{
- c.globalAlpha=(i+1)/trail.length*.42;
- circle(p.x,p.y,2+i*.38,cream)
- });
- c.globalAlpha=1;beard(ball.x,ball.y,ball.r,ball.index,ball.spin)
+ }
+ }else{
+ rect(38,471,374,48,13,ink,cream,2);
+ text(stages[level][2],225,486,14,cream);
+ text(crew[selected]+' · '+tips[selected],225,505,13,gold);
+ circle(O.x,O.y,39+Math.sin(clock*3)*3,'#fff0ce20','#fff3ce66',2);
+ if(level===0){
+ let y=620+Math.sin(clock*4)*6;
+ line(307,564,307,y,cream,5);line(295,y-12,307,y,cream,5);line(319,y-12,307,y,cream,5)
+ }
+ }
+ style(a.x,a.y+(drag?0:Math.sin(clock*3)*2),selected===3?22:27,selected,drag?Math.atan2(a.vx,-a.vy)*.25:0)
+ }
+ for(const p of balls){
+ p.trail.forEach((v,i)=>{c.globalAlpha=(i+1)/p.trail.length*.55;circle(v.x,v.y,2+i*.38,beards[selected][1])});
+ c.globalAlpha=1;style(p.x,p.y,p.r,selected,selected===0?p.spin:Math.atan2(p.vx,-p.vy))
+ }
+ for(const f of fx){
+ c.globalAlpha=f.life/.32;
+ if(f.end){
+ let {x,y}=f;
+ for(let i=1;i<=8;i++){
+ const a=f.x+(f.end.x-f.x)*i/8+(i<8?Math.random()*18-9:0),b=f.y+(f.end.y-f.y)*i/8;
+ line(x,y,a,b,'#8139bd',8);line(x,y,a,b,'#fff7ff',3);x=a;y=b
+ }
+ }else circle(f.x,f.y,f.r*(1-f.life/.32),'#fff2c940',f.color,7);
+ c.globalAlpha=1
  }
  for(let p of particles){
  c.save();c.translate(p.x,p.y);c.rotate(p.life*7);c.globalAlpha=Math.min(1,p.life*2);
@@ -447,7 +629,7 @@ function draw(){
  c.strokeText(l.s,l.x,l.y);text(l.s,l.x,l.y,23,l.color);c.globalAlpha=1
  }
  c.restore();hud();
- text(drag?'RELEASE TO LAUNCH!':ball?'GIVE ’EM HELL!':'PULL DOWN TO AIM  •  RELEASE TO FIRE',225,733,11,drag?gold:cream)
+ belt();
 }
 let last=performance.now(),acc=0;
 function frame(now){
