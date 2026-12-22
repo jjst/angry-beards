@@ -59,18 +59,18 @@ const tips=['Explodes on first impact','Pierces steel, armour and shields','Spli
 const chapters=['The barbershop','Heavy metal','Electric avenue','The royal shave'];
 // Enemy tuples: x, y, kind, horizontal travel. Terrain: material, x, y, width, height.
 const stages=[
- ['Close Shave','2013','Pull down and release to shoot.',
- [[106,293],[337,208]], [['wood',54,318,104],['wood',285,233,104]]],
- ['Lather Up','000','Blast the red cans to set off a chain.',
- [[75,225],[225,191],[375,225],[225,355]], [['can',150,240],['can',225,280],['can',300,240],['foam',199,380]]],
- ['Curl Power','220','Aim between the razors.',
- [[83,203],[225,203],[367,203]], [['wood',40,230,370],['foam',200,310]]],
- ['Double Edge','1200','Helmets take two hits. Pierce both layers.',
- [[125,221,'armour'],[325,221,'armour'],[225,352]], [['wood',73,254,104],['wood',273,254,104]]],
- ['The Foreman','2100','The crown has four health points.',
- [[225,210,'king',92],[92,338],[358,338]], [['foam',110,385],['foam',290,385],['can',225,295]]],
- ['Hard Part','110','Long beards punch through steel.',
- [[225,186,'armour'],[225,264],[96,374]], [['metal',75,306,300,19],['wood',48,404,96]]],
+ ['Close Shave','000','Pull the beard straight down, then release.',
+ [[225,315]], []],
+ ['Lather Up','0000','Pull left to shoot right, or right to shoot left.',
+ [[102,275],[348,230]], [['wood',50,300,104],['wood',296,255,104]]],
+ ['Curl Power','222','Aim at the middle razor to hit all three.',
+ [[111,194],[225,194],[339,194]], []],
+ ['Double Edge','0220','Tap a style below to change your shot.',
+ [[95,214],[225,214],[355,214],[225,390]], [['wood',175,415,100]]],
+ ['The Foreman','22000','Blast the red can near the moving crown.',
+ [[225,210,'king',92],[92,338],[358,338]], [['can',225,295]]],
+ ['Hard Part','111','Line up the helmet and the razor below it.',
+ [[225,186,'armour'],[225,264]], [['metal',75,306,300,19]]],
  ['Bank Holiday','2200','Gold bumpers kick curls back at speed.',
  [[65,242],[385,242],[225,187,'normal',58],[225,360]], [['spring',153,287,144,20],['spring',18,395,76,18],['spring',356,395,76,18]]],
  ['Guard Duty','1022','Blue guards block shots from below.',
@@ -79,8 +79,8 @@ const stages=[
  [[85,184,'armour'],[365,184,'armour'],[138,300],[312,300]], [['can',105,250],['can',345,250],['foam',76,347],['foam',320,347],['spring',168,405,114,19]]],
  ['King of Cuts','11200','Pierce the crown or bank around its cover.',
  [[225,203,'king',55],[65,276,'guard'],[385,276,'guard'],[225,408]], [['metal',123,285,204,17],['can',77,364],['can',373,364]]],
- ['Live Wire','330','Lightning jumps between close razors.',
- [[65,208],[168,241],[277,241],[385,208],[225,378]], [['metal',110,302,230,17]]],
+ ['Live Wire','333','Lightning jumps between close razors.',
+ [[225,364],[119,282],[225,199],[331,282]], []],
  ['Through the Sink','2330','Blue and pink portals connect both ways.',
  [[313,185],[383,227],[240,199,'guard'],[103,315]], [['gate',225,424],['gate',318,279],['metal',135,331,315,17]]],
  ['Static Shock','3210','Zap through shields. Watch the gaps.',
@@ -100,7 +100,7 @@ const stages=[
  ['The Final Trim','23130','The final crown has six health points.',
  [[225,200,'king',73],[65,210,'armour'],[385,210,'armour'],[117,329,'guard'],[333,329,'guard'],[225,409,'armour',58]], [['gate',65,440],['gate',225,272],['metal',130,313,190,17],['can',80,276],['can',370,276],['spring',296,425,126,17]]]
 ];
-let level,stock,selected,score,targets,blocks,particles,labels,balls,drag,fx,used,combo;
+let available,level,stock,selected,score,targets,blocks,particles,labels,balls,drag,fx,used,combo;
 let clock=0,shake=0,delay=0,paused=false,muted=false,audio,idle=0;
 let best=Array(stages.length).fill(0);
 const saveKey='angry-beards-campaign-2';
@@ -215,6 +215,8 @@ function init(n){
  level=n;score=0;stock=[0,0,0,0];
  const [,loadout,,enemies,terrain]=stages[n];
  for(const i of loadout)stock[i]++;
+ // Keep slots stable even after a style runs out.
+ available=[0,2,1,3].filter(i=>stock[i]>0);
  selected=Number(loadout[0]);
  targets=enemies.map(([x,y,type='normal',move=0],i)=>({
  x,y,type,move,base:x,phase:i*1.9,maxHp:type==='king'?(level===19?6:4):type==='armour'?2:1,hp:type==='king'?(level===19?6:4):type==='armour'?2:1,alive:true
@@ -246,7 +248,7 @@ function finish(win){
  popup(level===19?'Beard supremacy!':'A close shave!',(score+remaining()*500)+' points · '+remaining()+' shots saved','★'.repeat(stars)+'☆'.repeat(3-stars),[[level===19?'Level select':'Next level →',level===19?mapMenu:()=>init(level+1)],['Retry',()=>init(level)]])
  }else{
  tone(180,.5,'triangle',.08,60);
- popup('Shave happens.','Try a different shot or time your power for a better angle.','✂',[['Try again',()=>init(level)],['Level select',mapMenu]])
+ popup('Shave happens.',level===0?'Pull straight down until the dots reach the razor.':'Try a different angle or pull farther for more power.','✂',[['Try again',()=>init(level)],['Level select',mapMenu]])
  }
 }
 function ring(p,r,color){
@@ -303,7 +305,7 @@ canvas.onpointerdown=e=>{
  if(balls.length)return
  const p=pointer(e);
  if(p.y>708){
- let i=Math.max(0,Math.min(3,Math.floor(p.x/112.5)));
+ const i=available[Math.floor((p.x-beltStart())/112.5)];
  if(stock[i]){selected=i;tone(280+i*70);idle=0}
  return
  }
@@ -328,8 +330,19 @@ $('sound').onclick=()=>{
  if(!muted)tone(440,.13)
 };
 $('help').onclick=()=>{
- popup('Field guide','Pick a hairstyle below. Pull down, release, watch your style’s ability trigger automatically. Save two shots for three stars.','',[['Got it',resume],['Level select',mapMenu]]);
- $('message').innerHTML+='<br><br>'+crew.map((n,i)=>'<b>'+n+'</b> · '+tips[i]).join('<br>')+'<br><br>Helmets take two hits, crowns four to six. Blue shields block upward hits. Gold springs boost shots. Portals preserve direction. Red cans explode. Foam slows you down.'
+ const guide=[
+ [1,'Pull to the opposite side of your target to aim.'],
+ [4,'Hit red cans to trigger an explosion. Crowns have four to six health points.'],
+ [5,'Helmets take two hits or one piercing shot.'],
+ [6,'Gold springs boost shots.'],
+ [7,'Blue shields block shots from below.'],
+ [8,'Foam slows you down.'],
+ [11,'Portals preserve your direction.']
+ ];
+ popup('Field guide','Pull the beard down until the dots reach a razor, then release. Save two shots for three stars.','',[['Got it',resume],['Level select',mapMenu]]);
+ const lines=available.map(i=>'<b>'+crew[i]+'</b> · '+tips[i]);
+ if(available.length>1)lines.unshift('Tap a style below to select it.');
+ $('message').innerHTML+='<br><br>'+lines.concat(guide.filter(([start])=>level>=start).map(([,hint])=>hint)).join('<br>')
 };
 function stepBall(p,dt){
  p.age+=dt;p.drill=Math.max(0,p.drill-dt);p.warp-=dt;
@@ -560,9 +573,19 @@ function terrain(b){
  }
  }else drawBlock(b)
 }
+function beltStart(){return (W-available.length*112.5)/2}
 function belt(){
- for(let i=0;i<4;i++){
- let x=i*112.5+4,active=i===selected,ready=stock[i]>0;
+ if(available.length===1){
+ const i=available[0];
+ rect(35,714,380,78,13,'#ffe6ad',gold,2);
+ style(85,750,i===3?17:i===1?19:24,i);
+ text(crew[i],137,741,20,ink,'left');
+ text(powers[i],137,767,15,'#9d3624','left');
+ text('×'+stock[i],360,753,23,ink);
+ return
+ }
+ for(const [slot,i] of available.entries()){
+ let x=beltStart()+slot*112.5+4,active=i===selected,ready=stock[i]>0;
  c.save();if(!ready&&!active)c.globalAlpha=.5;
  rect(x,713,104,82,10,active?'#ffe6ad':'#315455',active?gold:'#537873',2);
  style(x+38,736,i===3?10:i===1?12:15,i);
